@@ -1,0 +1,37 @@
+# {{ app.name }} - {{ app.application_type }} - {{ app.description }}
+{% if app.application_type == "backend" %}
+{{ app.domain }} {
+    reverse_proxy localhost:{{ app.port }}
+    encode gzip
+    
+    # Enable logging
+    log {
+        output file /var/log/{{ app.name }}/backend-access.log
+    }
+}
+{% elif app.application_type == "frontend" %}
+{{ app.domain }} {
+    root * {{ app.caddy_source_path if app.caddy_source_path else "/var/www/" + app.name + (app.source_path if app.source_path != "/" else "") + "/" + (app.build_directory if app.build_directory else "") }}
+    file_server
+    encode gzip
+    
+    # Handle SPA routing
+    try_files {path} /index.html
+    
+    # Enable logging
+    log {
+        output file /var/log/{{ app.name }}/frontend-access.log
+    }
+}
+{% elif app.application_type == "static" %}
+{{ app.domain }} {
+    root * {{ app.caddy_source_path if app.caddy_source_path else "/var/www/" + app.name + (app.source_path if app.source_path != "/" else "") }}
+    file_server
+    encode gzip
+    
+    # Enable logging
+    log {
+        output file /var/log/{{ app.name }}/website-access.log
+    }
+}
+{% endif %}

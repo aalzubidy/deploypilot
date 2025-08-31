@@ -1,0 +1,7 @@
+# Ignore Ansible vault and private keys
+ansible/vault_password.txt
+*.pem
+*.key
+ansible/hosts.yml
+ansible/vars.yml
+ansible/info.json

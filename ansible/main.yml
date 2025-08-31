@@ -1,0 +1,27 @@
+---
+# Simple playbook: run appropriate role on servers defined in hosts file
+# Usage: ansible-playbook ansible/main.yml -i ansible/hosts.yml
+
+- name: Run tasks on servers
+  hosts: servers
+  gather_facts: true
+  become: yes
+  vars_files:
+    - vars.yml
+  tasks:
+    - name: Ping remote host
+      ansible.builtin.ping:
+
+    - name: Run Debian-family role
+      include_role:
+        name: debian
+      when: ansible_facts.pkg_mgr == 'apt'
+
+    - name: Run RPM-family role
+      include_role:
+        name: rpm
+      when: ansible_facts.pkg_mgr in ['dnf', 'yum', 'zypper']
+
+    - name: Run common role
+      include_role:
+        name: common

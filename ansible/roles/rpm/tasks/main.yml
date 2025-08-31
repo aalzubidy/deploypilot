@@ -1,0 +1,312 @@
+---
+# Role: rpm
+# Simple tasks for RPM-family systems (RHEL, CentOS, Fedora)
+
+- name: Refresh dnf cache (Fedora/RHEL 8+)
+  ansible.builtin.dnf:
+    update_cache: yes
+  when: ansible_facts.pkg_mgr == 'dnf'
+
+- name: Refresh yum cache (RHEL/CentOS 7)
+  ansible.builtin.yum:
+    update_cache: yes
+  when: ansible_facts.pkg_mgr == 'yum'
+
+- name: Refresh zypper repositories (SUSE)
+  ansible.builtin.command:
+    cmd: zypper --non-interactive refresh
+  when: ansible_facts.pkg_mgr == 'zypper'
+
+- name: Update all packages (dnf)
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest
+  when: ansible_facts.pkg_mgr == 'dnf' and system_configs.upgradeAllPackages | default(false)
+
+- name: Update all packages (yum)
+  ansible.builtin.yum:
+    name: "*"
+    state: latest
+  when: ansible_facts.pkg_mgr == 'yum' and system_configs.upgradeAllPackages | default(false)
+
+- name: Update all packages (zypper)
+  ansible.builtin.command:
+    cmd: zypper --non-interactive update
+  when: ansible_facts.pkg_mgr == 'zypper' and system_configs.upgradeAllPackages | default(false)
+
+# Caddy installation and configuration
+- name: Check if Caddy is installed
+  ansible.builtin.command:
+    cmd: which caddy
+  register: caddy_check
+  ignore_errors: yes
+  changed_when: false
+  when: system_configs.caddy | default(false)
+
+- name: Install dnf-plugins-core for COPR (RHEL/CentOS)
+  ansible.builtin.dnf:
+    name: dnf-plugins-core
+    state: present
+  when: system_configs.caddy | default(false) and caddy_check.rc != 0 and ansible_facts.pkg_mgr == 'dnf' and (ansible_distribution == 'RedHat' or ansible_distribution == 'CentOS')
+
+- name: Install dnf5-plugins for COPR (Fedora)
+  ansible.builtin.dnf:
+    name: dnf5-plugins
+    state: present
+  when: system_configs.caddy | default(false) and caddy_check.rc != 0 and ansible_facts.pkg_mgr == 'dnf' and ansible_distribution == 'Fedora'
+
+- name: Enable Caddy COPR repository (dnf)
+  ansible.builtin.command:
+    cmd: dnf copr enable @caddy/caddy -y
+  when: system_configs.caddy | default(false) and caddy_check.rc != 0 and ansible_facts.pkg_mgr == 'dnf'
+
+- name: Install Caddy (dnf)
+  ansible.builtin.dnf:
+    name: caddy
+    state: present
+  when: system_configs.caddy | default(false) and caddy_check.rc != 0 and ansible_facts.pkg_mgr == 'dnf'
+
+- name: Install Caddy (yum) - Note: COPR may not be available for older systems
+  ansible.builtin.yum:
+    name: caddy
+    state: present
+  when: system_configs.caddy | default(false) and caddy_check.rc != 0 and ansible_facts.pkg_mgr == 'yum'
+  ignore_errors: yes
+
+- name: Install Caddy (zypper) - Note: May need manual repository setup
+  ansible.builtin.zypper:
+    name: caddy
+    state: present
+  when: system_configs.caddy | default(false) and caddy_check.rc != 0 and ansible_facts.pkg_mgr == 'zypper'
+  ignore_errors: yes
+
+- name: Check if Caddyfile exists
+  ansible.builtin.stat:
+    path: /etc/caddy/Caddyfile
+  register: caddyfile_check
+  when: system_configs.caddy | default(false)
+
+- name: Create empty Caddyfile if it doesn't exist
+  ansible.builtin.file:
+    path: /etc/caddy/Caddyfile
+    state: touch
+    owner: caddy
+    group: caddy
+    mode: '0644'
+  when: system_configs.caddy | default(false) and not caddyfile_check.stat.exists
+
+- name: Ensure Caddyfile has proper ownership
+  ansible.builtin.file:
+    path: /etc/caddy/Caddyfile
+    owner: caddy
+    group: caddy
+    mode: '0644'
+  when: system_configs.caddy | default(false) and caddyfile_check.stat.exists
+
+- name: Enable Caddy service (but don't start yet)
+  ansible.builtin.systemd:
+    name: caddy
+    enabled: yes
+    state: stopped
+  when: system_configs.caddy | default(false) and caddy_check.rc != 0
+
+# Node.js installation using NVM
+- name: Check if Node.js should be installed
+  set_fact:
+    should_install_nodejs: "{{ system_configs.nodejs | default(false) }}"
+
+- name: Set Node.js version to install
+  set_fact:
+    nodejs_version_to_install: "{{ system_configs.nodejs_version | default('node') }}"
+  when: should_install_nodejs
+
+- name: Check if Node.js is installed system-wide
+  ansible.builtin.command:
+    cmd: /usr/local/bin/node --version
+  register: node_version_check
+  ignore_errors: yes
+  changed_when: false
+  when: should_install_nodejs
+
+- name: Check if system-wide NVM directory exists
+  ansible.builtin.stat:
+    path: /usr/local/nvm/nvm.sh
+  register: system_nvm_check
+  when: should_install_nodejs
+
+- name: Check if correct Node.js version is installed
+  set_fact:
+    nodejs_version_correct: "{{ node_version_check.rc == 0 and system_nvm_check.stat.exists and (nodejs_version_to_install == 'node' or ('v' + nodejs_version_to_install | string) in node_version_check.stdout) }}"
+  when: should_install_nodejs
+
+- name: Install dependencies for NVM (RHEL/CentOS/Fedora - dnf)
+  ansible.builtin.dnf:
+    name:
+      - curl
+      - gcc
+      - gcc-c++
+      - make
+      - openssl-devel
+    state: present
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct) and ansible_facts.pkg_mgr == 'dnf'
+
+- name: Install dependencies for NVM (RHEL/CentOS 7 - yum)
+  ansible.builtin.yum:
+    name:
+      - curl
+      - gcc
+      - gcc-c++
+      - make
+      - openssl-devel
+    state: present
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct) and ansible_facts.pkg_mgr == 'yum'
+
+- name: Install dependencies for NVM (SUSE - zypper)
+  ansible.builtin.zypper:
+    name:
+      - curl
+      - gcc
+      - gcc-c++
+      - make
+      - libopenssl-devel
+    state: present
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct) and ansible_facts.pkg_mgr == 'zypper'
+
+- name: Create system-wide NVM directory
+  ansible.builtin.file:
+    path: /usr/local/nvm
+    state: directory
+    mode: '0755'
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct)
+
+- name: Check if system-wide NVM is installed
+  ansible.builtin.stat:
+    path: /usr/local/nvm/nvm.sh
+  register: nvm_installed
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct)
+
+- name: Download and install NVM system-wide
+  ansible.builtin.shell: |
+    export NVM_DIR="/usr/local/nvm"
+    curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+  args:
+    creates: /usr/local/nvm/nvm.sh
+  environment:
+    NVM_DIR: "/usr/local/nvm"
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct) and not nvm_installed.stat.exists
+
+- name: Install Node.js using system-wide NVM
+  ansible.builtin.shell: |
+    export NVM_DIR="/usr/local/nvm"
+    [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+    nvm install {{ nodejs_version_to_install }}
+    nvm alias default {{ nodejs_version_to_install }}
+    nvm use {{ nodejs_version_to_install }}
+  args:
+    executable: /bin/bash
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct)
+
+- name: Create Node.js symlinks for system-wide access
+  ansible.builtin.shell: |
+    export NVM_DIR="/usr/local/nvm"
+    [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+    nvm use {{ nodejs_version_to_install }}
+    # Remove existing symlinks if they exist
+    rm -f /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx
+    # Create new symlinks
+    ln -sf $(which node) /usr/local/bin/node
+    ln -sf $(which npm) /usr/local/bin/npm
+    ln -sf $(which npx) /usr/local/bin/npx
+    # Ensure symlinks are executable
+    chmod +x /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx
+  args:
+    executable: /bin/bash
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct)
+
+- name: Create NVM profile script for all users
+  ansible.builtin.copy:
+    dest: /etc/profile.d/nvm.sh
+    mode: '0755'
+    content: |
+      #!/bin/bash
+      export NVM_DIR="/usr/local/nvm"
+      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+      [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
+      
+      # Add Node.js binaries to PATH if they exist
+      if [ -d "/usr/local/bin" ]; then
+        export PATH="/usr/local/bin:$PATH"
+      fi
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct)
+
+- name: Add NVM to bashrc for all users (existing users)
+  ansible.builtin.shell: |
+    for user_home in /home/* /root; do
+      if [ -d "$user_home" ] && [ -f "$user_home/.bashrc" ]; then
+        if ! grep -q "NVM_DIR.*usr/local/nvm" "$user_home/.bashrc"; then
+          echo '' >> "$user_home/.bashrc"
+          echo '# NVM configuration' >> "$user_home/.bashrc"
+          echo 'export NVM_DIR="/usr/local/nvm"' >> "$user_home/.bashrc"
+          echo '[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"' >> "$user_home/.bashrc"
+          echo '[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"' >> "$user_home/.bashrc"
+        fi
+      fi
+    done
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct)
+
+- name: Set up default bashrc template for new users
+  ansible.builtin.lineinfile:
+    path: /etc/skel/.bashrc
+    line: "{{ item }}"
+    create: yes
+  loop:
+    - ""
+    - "# NVM configuration"
+    - 'export NVM_DIR="/usr/local/nvm"'
+    - '[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"'
+    - '[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"'
+  when: should_install_nodejs and (node_version_check.rc != 0 or not system_nvm_check.stat.exists or not nodejs_version_correct)
+
+# Firewall configuration
+- name: Install firewalld
+  ansible.builtin.package:
+    name: firewalld
+    state: present
+
+- name: Start and enable firewalld
+  ansible.builtin.systemd:
+    name: firewalld
+    state: started
+    enabled: true
+
+- name: Open SSH port (22) permanently
+  ansible.posix.firewalld:
+    port: 22/tcp
+    permanent: true
+    state: enabled
+    immediate: true
+
+- name: Open HTTP port (80) permanently
+  ansible.posix.firewalld:
+    port: 80/tcp
+    permanent: true
+    state: enabled
+    immediate: true
+
+- name: Open HTTPS port (443) permanently
+  ansible.posix.firewalld:
+    port: 443/tcp
+    permanent: true
+    state: enabled
+    immediate: true
+
+- name: Open application ports permanently
+  ansible.posix.firewalld:
+    port: "{{ app.port }}/tcp"
+    permanent: true
+    state: enabled
+    immediate: true
+  loop: "{{ applications }}"
+  loop_control:
+    loop_var: app
+  when: app.enabled | default(false) and app.port is defined

@@ -1,0 +1,23 @@
+[Unit]
+Description={{ app.name }} Backend
+After=network.target
+
+[Service]
+Type=simple
+User={{ ansible_user }}
+Group={{ ansible_user }}
+WorkingDirectory=/var/www/{{ app.name }}{% if app.source_path != "/" %}{{ app.source_path }}{% endif %}
+
+{% for env_var in app.environment_variables.split(', ') %}
+Environment={{ env_var }}
+{% endfor %}
+Environment=PATH={{ node_path_result.stdout | dirname }}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+ExecStart={{ node_path_result.stdout }} {{ app.start_command.split()[1:] | join(' ') }}
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/{{ app.name }}/backend.log
+StandardError=append:/var/log/{{ app.name }}/backend-error.log
+
+[Install]
+WantedBy=multi-user.target

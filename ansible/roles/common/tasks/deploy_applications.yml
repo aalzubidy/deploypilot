@@ -1,0 +1,121 @@
+---
+- name: "Create /var/www/{{ app.name }} directory"
+  ansible.builtin.file:
+    path: "/var/www/{{ app.name }}"
+    state: directory
+    mode: '0777'
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+
+- name: "Git pull {{ app.name }} to /var/www/{{ app.name }}"
+  ansible.builtin.git:
+    repo: "https://{{ app.git_token }}@github.com/{{ app.github_repository }}.git"
+    dest: "/var/www/{{ app.name }}"
+    version: "{{ app.branch }}"
+    force: yes
+  become_user: "{{ ansible_user }}"
+
+- name: "Fix ownership and permissions of /var/www/{{ app.name }}"
+  ansible.builtin.file:
+    path: "/var/www/{{ app.name }}"
+    state: directory
+    recurse: yes
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: '0777'
+
+- name: "Create log directory {{ app.log_directory }}"
+  ansible.builtin.file:
+    path: "{{ app.log_directory }}"
+    state: directory
+    mode: '0777'
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+
+- name: "Create /etc/{{ app.name }} directory"
+  ansible.builtin.file:
+    path: "/etc/{{ app.name }}"
+    state: directory
+    mode: '0777'
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+
+- name: "Create /var/log/{{ app.name }} directory"
+  ansible.builtin.file:
+    path: "/var/log/{{ app.name }}"
+    state: directory
+    mode: '0777'
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+
+- name: "Copy extra files for {{ app.name }}"
+  block:
+    - name: "Create destination directories for extra files"
+      ansible.builtin.file:
+        path: "{{ (item.split(':')[1] | dirname) }}"
+        state: directory
+        mode: '0777'
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+      loop: "{{ app.extra_files_configuration.split(',') | map('trim') | list }}"
+      when: app.extra_files_configuration is defined and app.extra_files_configuration != ""
+
+    - name: "Copy files from source to destination"
+      ansible.builtin.copy:
+        src: "/var/www/{{ app.name }}/{{ item.split(':')[0] | trim }}"
+        dest: "{{ item.split(':')[1] | trim }}"
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: '0666'
+        remote_src: yes
+      loop: "{{ app.extra_files_configuration.split(',') | map('trim') | list }}"
+      when: app.extra_files_configuration is defined and app.extra_files_configuration != ""
+  when: app.extra_files_configuration is defined and app.extra_files_configuration != ""
+
+- name: "Run npm install for {{ app.name }}"
+  ansible.builtin.command:
+    cmd: npm install
+    chdir: "/var/www/{{ app.name }}{% if app.source_path != '/' %}{{ app.source_path }}{% endif %}"
+  become_user: "{{ ansible_user }}"
+  when: app.runtime_environment == "nodejs"
+
+- name: "Build {{ app.name }} application"
+  ansible.builtin.command:
+    cmd: "{{ app.build_command }}"
+    chdir: "/var/www/{{ app.name }}{% if app.source_path != '/' %}{{ app.source_path }}{% endif %}"
+  become_user: "{{ ansible_user }}"
+  when: app.runtime_environment == "nodejs" and app.application_type == "frontend" and app.build_required == true
+
+- name: "Get Node.js path for {{ app.name }}"
+  ansible.builtin.command: which node
+  register: node_path_result
+  become_user: "{{ ansible_user }}"
+  when: app.application_type == "backend" and app.start_required == true and app.runtime_environment == "nodejs"
+
+- name: "Create systemd service file for {{ app.name }}"
+  ansible.builtin.template:
+    src: backend-service.j2
+    dest: "/etc/systemd/system/{{ app.name }}.service"
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: '0644'
+  when: app.application_type == "backend" and app.start_required == true
+  notify: reload systemd
+
+- name: "Enable and start {{ app.name }} service"
+  ansible.builtin.systemd:
+    name: "{{ app.name }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: app.application_type == "backend" and app.start_required == true and app.enabled == true
+
+- name: "Update Caddyfile with {{ app.name }} configuration"
+  ansible.builtin.blockinfile:
+    path: /etc/caddy/Caddyfile
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - {{ app.name }}"
+    block: "{{ lookup('template', 'caddyfile-entry.j2') }}"
+    backup: yes
+    create: yes
+  when: app.enabled == true
+  notify: reload caddy
