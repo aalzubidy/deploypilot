@@ -309,4 +309,4 @@
   loop: "{{ applications }}"
   loop_control:
     loop_var: app
-  when: app.enabled | default(false) and app.port is defined
+  when: app.port is defined

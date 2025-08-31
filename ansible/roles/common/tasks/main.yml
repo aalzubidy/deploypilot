@@ -1,7 +1,7 @@
 ---
 - name: Set applications to deploy
   set_fact:
-    apps_to_deploy: "{{ applications | selectattr('name', 'in', target_applications.split(',')) | list if target_applications is defined else applications }}"
+    apps_to_deploy: "{{ applications }}"
 
 - name: Deploy applications
   include_tasks: deploy_applications.yml

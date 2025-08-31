@@ -1,14 +1,56 @@
 ---
-# Simple playbook: run appropriate role on servers defined in hosts file
-# Usage: ansible-playbook ansible/main.yml -i ansible/hosts.yml
+# Simple playbook: run appropriate role on servers defined in info.json file
+# Usage: ansible-playbook ansible/main.yml -e info_file=ansible/info.json
+
+- name: Load configuration from info.json
+  hosts: localhost
+  gather_facts: false
+  vars:
+    info_file: "{{ info_file | default('info.json') }}"
+  tasks:
+    - name: Check if info_file exists
+      ansible.builtin.stat:
+        path: "{{ info_file }}"
+      register: info_file_stat
+
+    - name: Fail if info_file does not exist
+      ansible.builtin.fail:
+        msg: "Info file {{ info_file }} does not exist"
+      when: not info_file_stat.stat.exists
+
+    - name: Load info.json file
+      ansible.builtin.include_vars:
+        file: "{{ info_file }}"
+        name: info_data
+
+    - name: Create dynamic inventory
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        ansible_host: "{{ item.ip }}"
+        ansible_user: "{{ item.user }}"
+        ansible_ssh_pass: "{{ item.pass }}"
+        ansible_become: "{{ item.become | default(true) }}"
+        ansible_become_pass: "{{ item.become_pass | default(item.pass) }}"
+        ansible_ssh_common_args: "{{ item.ssh_common_args | default('-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null') }}"
+        groups: servers
+        # Map JSON structure to expected variable names for backward compatibility
+        applications: "{{ info_data.apps }}"
+        system_configs: "{{ info_data.system_configs }}"
+      loop: "{{ info_data.hosts }}"
 
 - name: Run tasks on servers
   hosts: servers
   gather_facts: true
   become: yes
-  vars_files:
-    - vars.yml
   tasks:
+    - name: Display loaded configuration for validation
+      ansible.builtin.debug:
+        msg:
+          - "Host: {{ inventory_hostname }}"
+          - "Applications count: {{ applications | length }}"
+          - "System configs loaded: {{ system_configs | bool }}"
+      run_once: true
+
     - name: Ping remote host
       ansible.builtin.ping:
 
