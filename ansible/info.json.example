@@ -64,11 +64,11 @@
       "ssh_common_args": "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
     }
   ],
-  "system_configurations": {
-    "upgradeAllPackages": false,
-    "caddy": false,
-    "nodejs": false,
-    "nodejs_version": 18,
+  "system_configs": {
+    "upgradeAllPackages": true,
+    "caddy": true,
+    "nodejs": true,
+    "nodejs_version": 20,
     "python": false,
     "python_version": 3.9
   }

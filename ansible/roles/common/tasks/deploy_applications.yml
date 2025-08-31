@@ -108,7 +108,7 @@
     enabled: true
     state: started
     daemon_reload: true
-  when: app.application_type == "backend" and app.start_required == true and app.enabled == true
+  when: app.application_type == "backend" and app.start_required == true
 
 - name: "Update Caddyfile with {{ app.name }} configuration"
   ansible.builtin.blockinfile:
@@ -117,5 +117,4 @@
     block: "{{ lookup('template', 'caddyfile-entry.j2') }}"
     backup: yes
     create: yes
-  when: app.enabled == true
   notify: reload caddy
