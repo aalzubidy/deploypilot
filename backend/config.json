@@ -1,0 +1,18 @@
+{
+  "server": {
+    "port": 3030,
+    "url": "localhost",
+    "cors_origin": "http://localhost:5174"
+  },
+  "database": {
+    "path": "./data/initpilot.db"
+  },
+  "auth": {
+    "jwt_secret": "home@cafe",
+    "jwt_expires_in": "1d",
+    "bcrypt_rounds": 12
+  },
+  "logging": {
+    "level": "debug"
+  }
+}

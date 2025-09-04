@@ -1,0 +1,112 @@
+---
+# Tasks to remove a single application and its configurations
+
+- name: "Check if systemd service exists for {{ app.name }}"
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ app.name }}.service"
+  register: service_file
+
+- name: "Stop and disable {{ app.name }} service"
+  ansible.builtin.systemd:
+    name: "{{ app.name }}"
+    state: stopped
+    enabled: false
+  when: service_file.stat.exists
+  ignore_errors: true
+
+- name: "Remove {{ app.name }} service file"
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ app.name }}.service"
+    state: absent
+  when: service_file.stat.exists
+
+- name: "Reload systemd daemon after removing {{ app.name }} service"
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: service_file.stat.exists
+
+- name: "Check if Caddyfile exists"
+  ansible.builtin.stat:
+    path: "/etc/caddy/Caddyfile"
+  register: caddyfile_stat
+
+- name: "Read current Caddyfile content"
+  ansible.builtin.slurp:
+    src: "/etc/caddy/Caddyfile"
+  register: current_caddyfile
+  when: caddyfile_stat.stat.exists
+
+- name: "Remove {{ app.name }} Caddy configuration block"
+  ansible.builtin.replace:
+    path: "/etc/caddy/Caddyfile"
+    regexp: '# {{ app.name | regex_escape }} - {{ app.application_type | regex_escape }} - {{ app.description | regex_escape }}\n[\s\S]*?(?=\n# |\n[a-zA-Z][^#]|\Z)'
+    replace: ''
+  when: caddyfile_stat.stat.exists
+
+- name: "Clean up extra newlines in Caddyfile"
+  ansible.builtin.replace:
+    path: "/etc/caddy/Caddyfile"
+    regexp: '\n{3,}'
+    replace: '\n\n'
+  when: caddyfile_stat.stat.exists
+
+- name: "Validate Caddyfile syntax"
+  ansible.builtin.command:
+    cmd: caddy validate --config /etc/caddy/Caddyfile
+  register: caddy_validate
+  when: caddyfile_stat.stat.exists
+  ignore_errors: true
+
+- name: "Reload Caddy service"
+  ansible.builtin.systemd:
+    name: caddy
+    state: reloaded
+  when: 
+    - caddyfile_stat.stat.exists
+    - caddy_validate.rc == 0
+  ignore_errors: true
+
+- name: "Remove log directory for {{ app.name }}"
+  ansible.builtin.file:
+    path: "/var/log/{{ app.name }}"
+    state: absent
+
+- name: "Remove config directory for {{ app.name }}"
+  ansible.builtin.file:
+    path: "/etc/{{ app.name }}"
+    state: absent
+
+- name: "Parse and remove extra file configuration paths for {{ app.name }}"
+  ansible.builtin.set_fact:
+    extra_paths_to_remove: >-
+      {{
+        (app.extra_files_configuration | default('') | split(',') |
+         map('trim') |
+         select('match', '.*:.*') |
+         map('split', ':') |
+         map('last') |
+         map('trim') |
+         list)
+      }}
+  when: app.extra_files_configuration is defined and app.extra_files_configuration != ""
+
+- name: "Remove extra configuration paths for {{ app.name }}"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ extra_paths_to_remove | default([]) }}"
+  when: 
+    - app.extra_files_configuration is defined 
+    - app.extra_files_configuration != ""
+    - extra_paths_to_remove is defined
+    - extra_paths_to_remove | length > 0
+
+- name: "Summary of removal actions for {{ app.name }}"
+  ansible.builtin.debug:
+    msg:
+      - "Application: {{ app.name }}"
+      - "Service removed: {{ service_file.stat.exists | default(false) }}"
+      - "Caddy config removed: {{ caddyfile_stat.stat.exists | default(false) }}"
+      - "Log directory removed: /var/log/{{ app.name }}"
+      - "Config directory removed: /etc/{{ app.name }}"
+      - "Extra paths removed: {{ extra_paths_to_remove | default([]) | length }} paths"
