@@ -1,0 +1,63 @@
+name: Deploy Application
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Deploy to Server
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.SERVER_HOST }}
+        username: ${{ secrets.SERVER_USER }}
+        password: ${{ secrets.SERVER_PASSWORD }}
+        script: |
+          # Navigate to the deployment script directory
+          cd /var/www/${{ secrets.APP_NAME }}/serverDeployment/
+          
+          # Run the update deployment script
+          ./updateDeployment.sh \
+            --app_name "${{ secrets.APP_NAME }}" \
+            --app_type "${{ secrets.APP_TYPE }}" \
+            --runtime "${{ secrets.RUNTIME }}" \
+            --source_path "${{ secrets.SOURCE_PATH }}"
+          
+          # Check if deployment was successful
+          if [ $? -eq 0 ]; then
+            echo "✅ Deployment completed successfully!"
+          else
+            echo "❌ Deployment failed!"
+            exit 1
+          fi
+
+    - name: Run Health Check (if configured)
+      if: ${{ secrets.HEALTH_CHECK_DOMAINS != '' }}
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.SERVER_HOST }}
+        username: ${{ secrets.SERVER_USER }}
+        password: ${{ secrets.SERVER_PASSWORD }}
+        script: |
+          # Navigate to the deployment script directory
+          cd /var/www/${{ secrets.APP_NAME }}/serverDeployment/
+          
+          # Run health check if domains are configured
+          if [ -n "${{ secrets.HEALTH_CHECK_DOMAINS }}" ]; then
+            ./healthCheck.sh \
+              --app_name "${{ secrets.APP_NAME }}" \
+              --app_type "${{ secrets.APP_TYPE }}" \
+              --domains "${{ secrets.HEALTH_CHECK_DOMAINS }}" \
+              --health_path "${{ secrets.HEALTH_CHECK_PATH || '/health' }}"
+            
+            if [ $? -eq 0 ]; then
+              echo "✅ Health check passed!"
+            else
+              echo "❌ Health check failed!"
+              exit 1
+            fi
+          fi

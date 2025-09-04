@@ -113,7 +113,7 @@
 - name: "Update Caddyfile with {{ app.name }} configuration"
   ansible.builtin.blockinfile:
     path: /etc/caddy/Caddyfile
-    marker: "# {mark} ANSIBLE MANAGED BLOCK - {{ app.name }}"
+    marker: ""
     block: "{{ lookup('template', 'caddyfile-entry.j2') }}"
     backup: yes
     create: yes

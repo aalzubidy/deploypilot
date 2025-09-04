@@ -1,0 +1,59 @@
+---
+# Deletion playbook: removes applications and their configurations from servers
+# Usage: ansible-playbook ansible/deleteDeployments/main.yml -e info_file=path/to/info.json
+
+- name: Load configuration from info.json
+  hosts: localhost
+  gather_facts: false
+  become: false
+  vars:
+    info_file: "{{ info_file | default('info.json') }}"
+  tasks:
+    - name: Check if info_file exists
+      ansible.builtin.stat:
+        path: "{{ info_file }}"
+      register: info_file_stat
+
+    - name: Fail if info_file does not exist
+      ansible.builtin.fail:
+        msg: "Info file {{ info_file }} does not exist"
+      when: not info_file_stat.stat.exists
+
+    - name: Load info.json file
+      ansible.builtin.include_vars:
+        file: "{{ info_file }}"
+        name: info_data
+
+    - name: Create dynamic inventory
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        ansible_host: "{{ item.ip }}"
+        ansible_user: "{{ item.user }}"
+        ansible_ssh_pass: "{{ item.pass }}"
+        ansible_become: "{{ item.become | default(true) }}"
+        ansible_become_pass: "{{ item.become_pass | default(item.pass) }}"
+        ansible_ssh_common_args: "{{ item.ssh_common_args | default('-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null') }}"
+        groups: servers
+        # Map JSON structure to expected variable names
+        applications: "{{ info_data.apps }}"
+      loop: "{{ info_data.hosts }}"
+
+- name: Remove applications from servers
+  hosts: servers
+  gather_facts: true
+  become: yes
+  tasks:
+    - name: Display applications to be removed
+      ansible.builtin.debug:
+        msg:
+          - "Host: {{ inventory_hostname }}"
+          - "Applications to remove: {{ applications | map(attribute='name') | list }}"
+
+    - name: Ping remote host
+      ansible.builtin.ping:
+
+    - name: Process each application for removal
+      include_tasks: remove_application.yml
+      loop: "{{ applications }}"
+      loop_control:
+        loop_var: app
